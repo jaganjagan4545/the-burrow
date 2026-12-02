@@ -9,8 +9,9 @@
  *   - at night, 20:00 to 07:00 on the house's clock;
  *   - when the iPad itself is silenced: the page asks iOS for an "ambient" audio session where Safari offers one
  *     (iPadOS 17+), and older iOS keeps Web Audio quiet under the mute switch the same way;
- *   - when anything fails: no audio support, a load that did not answer, a page that was never tapped.
- * The wall has no mute of its own; a quiet setting would go here.
+ *   - when anything fails: no audio support, a load that did not answer, a page that was never tapped;
+ *   - while the wall's sounds are off: a parent's switch on the parents' page at the wall (Sounds on / off), held by
+ *     the server and read with every panel (`setWallQuiet`). Any other sound the wall plays by itself asks `wallQuiet` too.
  */
 import { houseTimeZone } from './home/header.ts';
 
@@ -22,6 +23,15 @@ type WebkitWindow = Window & { webkitAudioContext?: typeof AudioContext };
 let ctx: AudioContext | null = null;
 let buffer: AudioBuffer | null = null;
 let loading = false;
+let quiet = false;
+
+/** The parents' switch for the wall's own sounds, as the server last said it. */
+export function setWallQuiet(on: boolean): void {
+  quiet = on;
+}
+export function wallQuiet(): boolean {
+  return quiet;
+}
 
 /** The chime's quiet hours: 20:00 to 07:00 on the house's clock. */
 export function chimeQuiet(now: number = Date.now()): boolean {
@@ -40,7 +50,7 @@ function decode(audio: AudioContext, data: ArrayBuffer): Promise<AudioBuffer> {
 /** Call inside a tap that may finish her day: wakes the page's audio (iOS) and loads the chime once. */
 export function primeChime(): void {
   try {
-    if (typeof window === 'undefined' || chimeQuiet()) return;
+    if (typeof window === 'undefined' || quiet || chimeQuiet()) return;
     const Context = window.AudioContext ?? (window as WebkitWindow).webkitAudioContext;
     if (!Context) return;
     const session = (navigator as Navigator & { audioSession?: { type: string } }).audioSession;
@@ -65,7 +75,7 @@ export function primeChime(): void {
 /** The chime now, if the page's audio was woken by a tap, the sound is loaded and it is not the quiet hours. */
 export function playChime(): void {
   try {
-    if (!ctx || !buffer || ctx.state !== 'running' || chimeQuiet()) return;
+    if (!ctx || !buffer || ctx.state !== 'running' || quiet || chimeQuiet()) return;
     const source = ctx.createBufferSource(), gain = ctx.createGain();
     gain.gain.value = VOLUME;
     source.buffer = buffer;
