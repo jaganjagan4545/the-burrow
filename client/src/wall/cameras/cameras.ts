@@ -11,12 +11,13 @@ import { call } from '../../api.ts';
 
 export type WallCamera = { id: string; label: string };
 export type WallAlert = { camera: string; id: string };
+export type WallBell = { on: boolean; since: string | null };
 
 const BASE = '/api/panel/m/map';
 
 export const cameraCalls = {
-  cameras: () => call<{ cameras: WallCamera[] }>(`${BASE}/cameras`),
-  watch: (signal?: AbortSignal) => call<{ alert: WallAlert | null }>(`${BASE}/watch`, { signal }),
+  cameras: () => call<{ cameras: WallCamera[]; doorbell?: string | null }>(`${BASE}/cameras`),
+  watch: (signal?: AbortSignal) => call<{ alert: WallAlert | null; bell?: WallBell }>(`${BASE}/watch`, { signal }),
 };
 
 /** A camera's still on this server; `turn` changes the address so the image is read again. */
@@ -68,6 +69,73 @@ export function useCameraAlert(on: boolean): WallAlert | null {
     return () => { live = false; window.clearTimeout(timer); };
   }, [on]);
   return alert;
+}
+
+// ── the doorbell ──
+
+/** The doorbell camera the server names (it needs both the camera and the sensor); null until read, or when unset. */
+export function useDoorbellCamera(): string | null {
+  const [camera, setCamera] = useState<string | null>(null);
+  useEffect(() => {
+    let live = true;
+    const read = () => cameraCalls.cameras().then((answer) => { if (live) setCamera(answer.doorbell ?? null); }).catch(() => {});
+    void read();
+    const timer = window.setInterval(read, 600_000);
+    return () => { live = false; window.clearInterval(timer); };
+  }, []);
+  return camera;
+}
+
+/** Reads the doorbell from the watch every WATCH_MS while `on` and the page is shown. */
+export function useBellReader(on: boolean): WallBell {
+  const [bell, setBell] = useState<WallBell>({ on: false, since: null });
+  useEffect(() => {
+    if (!on) return;
+    let live = true;
+    let timer = 0;
+    const read = async () => {
+      if (document.visibilityState === 'visible') {
+        try {
+          const next = await cameraCalls.watch(AbortSignal.timeout(4_000));
+          if (live && next.bell) setBell(next.bell);
+        } catch { /* keep the last answer; a press is an edge, not a level */ }
+      }
+      if (live) timer = window.setTimeout(read, WATCH_MS);
+    };
+    void read();
+    return () => { live = false; window.clearTimeout(timer); };
+  }, [on]);
+  return bell;
+}
+
+/**
+ * Whether a change in the doorbell sensor is a new press: it went from off to
+ * on, or turned on again with a new change time. The first reading is never a
+ * press, so a sensor already on when the wall opens does not open the view.
+ */
+export function isNewPress(before: WallBell | null, now: WallBell): boolean {
+  if (!before || before.since === null) return false;
+  return now.on && (!before.on || before.since !== now.since);
+}
+
+export const DOORBELL_MS = 60_000;
+
+/** True for DOORBELL_MS after a press, until `close`. */
+export function useDoorbellPress(bell: WallBell): { open: boolean; close: () => void } {
+  const [openUntil, setOpenUntil] = useState(0);
+  const last = useRef<WallBell | null>(null);
+  const [, tick] = useState(0);
+  useEffect(() => {
+    const before = last.current;
+    last.current = bell;
+    if (isNewPress(before, bell)) setOpenUntil(Date.now() + DOORBELL_MS);
+  }, [bell.on, bell.since]);
+  useEffect(() => {
+    if (openUntil <= Date.now()) return;
+    const timer = window.setTimeout(() => tick((n) => n + 1), openUntil - Date.now() + 50);
+    return () => window.clearTimeout(timer);
+  }, [openUntil]);
+  return { open: openUntil > Date.now(), close: () => setOpenUntil(0) };
 }
 
 // ── the live player (go2rtc's MSE protocol over this server's relay) ──

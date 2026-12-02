@@ -160,9 +160,9 @@ describe('the wall routes', () => {
   test('with no cameras configured the list is empty and stills are not found', async () => {
     setFrigateWall(null);
     try {
-      expect(await (await get('/cameras')).json()).toEqual({ cameras: [] });
+      expect(await (await get('/cameras')).json()).toEqual({ cameras: [], doorbell: null });
       expect((await get('/camera/backyard.jpg')).status).toBe(404);
-      expect(await (await get('/watch')).json()).toEqual({ alert: null });
+      expect((await (await get('/watch')).json()).alert).toBeNull();
     } finally {
       setFrigateWall(fakeFrigate(asked));
     }

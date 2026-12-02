@@ -35,3 +35,21 @@
   background: var(--backdrop); color: var(--on-bg); font-size: 24px; font-weight: 600;
 }
 .wall-cams-one { position: relative; flex: 1; margin: 26px 44px 36px; border-radius: 10px; overflow: clip; }
+
+/* ── the doorbell (Doorbell.tsx): over everything but a timer's done card ── */
+.wall-bell {
+  position: absolute; inset: 0; z-index: 115; display: flex; flex-direction: column; background: var(--bg);
+  cursor: pointer; touch-action: manipulation; -webkit-tap-highlight-color: transparent;
+}
+.wall-bell-video { position: relative; flex: 1; min-height: 0; margin: 30px 44px 0; border-radius: 12px; overflow: clip; }
+.wall-bell-foot { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 30px; height: 170px; margin: 0 44px; }
+.wall-bell-foot p { margin: 0; display: flex; flex-direction: column; gap: 6px; color: var(--on-bg); }
+.wall-bell-foot b { font: 600 52px/1.1 var(--wall-serif); color: var(--on-accent); }
+.wall-bell-foot span { font-size: 26px; color: var(--on-bg-2); }
+.wall-bell-sound {
+  display: flex; align-items: center; gap: 18px; min-height: 130px; padding: 0 44px;
+  border: 4px solid var(--gold); border-radius: 22px; background: var(--accent); color: var(--surface);
+  font: inherit; font-size: 44px; font-weight: 700; cursor: pointer; touch-action: manipulation;
+}
+.wall-bell-sound svg { width: 64px; height: 64px; fill: none; stroke: currentColor; stroke-width: 4; stroke-linecap: round; stroke-linejoin: round; }
+.wall-bell-heard { font-size: 28px; font-style: italic; color: var(--on-bg-2); }

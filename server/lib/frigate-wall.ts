@@ -40,6 +40,8 @@ export type FrigateConfig = {
   cameras: readonly WallCamera[];
   /** Appended to a camera's name for its go2rtc live stream (for example `_sub`); empty by default. */
   streamSuffix: string;
+  /** The listed camera at the front door (BURROW_FRIGATE_DOORBELL_CAMERA): its live stream is the main one, with sound. */
+  doorbell?: string;
 };
 
 function labelOf(id: string): string {
@@ -72,12 +74,14 @@ export function frigateConfig(env: Record<string, string | undefined> = process.
   const pass = env.BURROW_FRIGATE_PASSWORD;
   const cameras = parseWallCameras(env.BURROW_FRIGATE_CAMERAS);
   const streamSuffix = env.BURROW_FRIGATE_STREAM_SUFFIX?.trim() ?? '';
+  const bell = env.BURROW_FRIGATE_DOORBELL_CAMERA?.trim();
+  const doorbell = bell && cameras.some((c) => c.id === bell) ? bell : undefined;
   if (!raw || !user || !pass || cameras.length === 0) return null;
   if (streamSuffix && !CAMERA_NAME.test(streamSuffix)) return null;
   try {
     const url = new URL(raw);
     if ((url.protocol !== 'https:' && url.protocol !== 'http:') || url.username || url.password || url.pathname !== '/') return null;
-    return { url, user, password: pass, cameras, streamSuffix };
+    return { url, user, password: pass, cameras, streamSuffix, ...(doorbell ? { doorbell } : {}) };
   } catch { return null; }
 }
 
@@ -93,17 +97,21 @@ export function stillPath(camera: string, height: StillHeight): string {
   return `/api/${camera}/latest.jpg?height=${height}`;
 }
 
-/** The go2rtc stream for a camera's live view: its name plus the configured suffix. */
-export function liveStream(config: Pick<FrigateConfig, 'streamSuffix'>, camera: string): string {
-  return `${camera}${config.streamSuffix}`;
+/**
+ * The go2rtc stream for a camera's live view: its name plus the configured
+ * suffix. The doorbell camera always uses its own name, the main stream, which
+ * carries the porch's sound.
+ */
+export function liveStream(config: Pick<FrigateConfig, 'streamSuffix' | 'doorbell'>, camera: string): string {
+  return camera === config.doorbell ? camera : `${camera}${config.streamSuffix}`;
 }
 
-export function livePath(config: Pick<FrigateConfig, 'streamSuffix'>, camera: string): string {
+export function livePath(config: Pick<FrigateConfig, 'streamSuffix' | 'doorbell'>, camera: string): string {
   return `/live/mse/api/ws?src=${encodeURIComponent(liveStream(config, camera))}`;
 }
 
 /** The only Frigate addresses this server may ask for. */
-export function frigatePathAllowed(config: Pick<FrigateConfig, 'cameras' | 'streamSuffix'>, method: string, path: string): boolean {
+export function frigatePathAllowed(config: Pick<FrigateConfig, 'cameras' | 'streamSuffix' | 'doorbell'>, method: string, path: string): boolean {
   if (method === 'POST') return path === '/api/login';
   if (method !== 'GET') return false;
   if (path === reviewPath(config)) return true;
@@ -187,7 +195,7 @@ export function frigateWall(): FrigateWall | null {
   if (handedIn !== undefined) return handedIn;
   const config = frigateConfig();
   if (!config) return null;
-  const key = JSON.stringify([config.url.href, config.user, config.cameras, config.streamSuffix]);
+  const key = JSON.stringify([config.url.href, config.user, config.cameras, config.streamSuffix, config.doorbell ?? null]);
   if (shared?.key !== key) shared = { key, wall: new FrigateWall(config) };
   return shared.wall;
 }
