@@ -1,4 +1,4 @@
-import type { SavedTask, TaskInput, TaskItem, TaskPart, TasksToday } from './api.ts';
+import type { SavedTask, TaskInput, TaskItem, TaskPart, TasksBoard, TasksToday } from './api.ts';
 import { pictureFor } from '../../shared/tasks-pictures.ts';
 import { validateRule, type TaskRule } from '../../shared/tasks-words.ts';
 import { documentRetired, onRetired } from './kept.ts';
@@ -59,7 +59,7 @@ export function taskDayLabel(day: string, short=false): string {
 export function taskDraft(user: string, saved?: SavedTask) {
   return {name:saved?.name??'',picture:saved?.picture??'',parts:saved?.parts??0,
     rule:saved?.rule??{freq:'daily',interval:1} as TaskRule,who:saved?[...saved.who]:[user],
-    mode:saved?.mode??'each' as 'each'|'turns',start_person:saved?undefined:user as string|undefined,
+    mode:saved?.mode??'each' as 'each'|'turns'|'anyone',start_person:saved?undefined:user as string|undefined,
     steps:saved?.steps.map(step=>({...step,persisted:true}))??[] as {id:string;name:string;persisted:boolean}[],habit:saved?.habit??false};
 }
 export type TaskDraft = ReturnType<typeof taskDraft>;
@@ -171,4 +171,33 @@ export function wallListPages<T extends PagedItem>(today: { current_part: TaskPa
 export function wallListFirst<T extends PagedItem>(today: { current_part: TaskPart; items: readonly T[] }): WallListPage<T> | null {
   const { first, pages } = wallListPages(today);
   return pages.find((page) => page.part === first) ?? null;
+}
+
+type BoardList = TasksBoard['lists'][number];
+type BoardItem = BoardList['items'][number];
+/**
+ * One "anyone can do it" task (one part of the day) in FAMILY's up-for-grabs column. `eligible` are the children
+ * whose lists hold it now; once one has ticked it, it is only on hers (the server takes it off the others'), so
+ * `by` is she and `eligible` is her alone.
+ */
+export type BoardGrab = { key: string; item: BoardItem; part: TaskPart; done: boolean; by: TaskPerson | null; eligible: TaskPerson[] };
+/**
+ * The board split for FAMILY's columns. Every item marked `anyone` is drawn once, in the up-for-grabs column, in
+ * board order, and is taken out of the children's columns; everything else is as the board sent it. Nothing here
+ * decides who may tick it: her tick goes through her own list's /marks, as every tick does.
+ */
+export function grabsFromBoard(board: Pick<TasksBoard, 'lists'>): { grabs: BoardGrab[]; lists: BoardList[] } {
+  const grabs = new Map<string, BoardGrab>();
+  for (const list of board.lists) {
+    const person = { id: list.id, name: list.name, glyph: list.glyph };
+    for (const item of list.items) {
+      if (!item.anyone) continue;
+      const key = taskKey(item);
+      const grab = grabs.get(key) ?? { key, item, part: item.part, done: false, by: null, eligible: [] };
+      grab.eligible.push(person);
+      if (item.done) Object.assign(grab, { item, done: true, by: person });
+      grabs.set(key, grab);
+    }
+  }
+  return { grabs: [...grabs.values()], lists: board.lists.map((list) => ({ ...list, items: list.items.filter((item) => !item.anyone) })) };
 }
